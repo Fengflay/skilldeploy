@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── User System ────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  githubId  BigInt   @unique @map("github_id")
+  email     String
+  name      String
+  avatarUrl String?  @map("avatar_url")
+  plan      String   @default("free")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  skills        Skill[]
+  skillPacks    SkillPack[]
+  devices       Device[]
+  deployments   Deployment[]
+  apiKeys       ApiKey[]
+  skillReviews  SkillReview[]
+  subscription  Subscription?
+  organizations OrganizationMember[]
+
+  @@map("users")
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  ownerId   String   @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  members OrganizationMember[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  role           String       @default("member") // 'owner' | 'admin' | 'member'
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@map("organization_members")
+}
+
+model ApiKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  keyHash    String    @map("key_hash")
+  scope      String[]  @default([])
+  lastUsedAt DateTime? @map("last_used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+// ─── Skill System ───────────────────────────────────────
+
+model Skill {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  sourceType  String   @map("source_type") // 'clawhub' | 'github' | 'custom'
+  sourceUrl   String?  @map("source_url")
+  description String?
+  contentMd   String   @map("content_md")
+  category    String
+  tags        String[] @default([])
+  downloads   Int      @default(0)
+  stars       Int      @default(0)
+  version     String   @default("1.0.0")
+  authorId    String?  @map("author_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Note: embedding vector column added via raw SQL migration (pgvector)
+
+  author        User?           @relation(fields: [authorId], references: [id])
+  versions      SkillVersion[]
+  reviews       SkillReview[]
+  packItems     SkillPackItem[]
+
+  @@index([category])
+  @@map("skills")
+}
+
+model SkillVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  skillId   String   @map("skill_id") @db.Uuid
+  version   String
+  contentMd String   @map("content_md")
+  changelog String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([skillId, version])
+  @@map("skill_versions")
+}
+
+model SkillReview {
+  id        String   @id @default(uuid()) @db.Uuid
+  skillId   String   @map("skill_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@map("skill_reviews")
+}
+
+// ─── Skill Packs ────────────────────────────────────────
+
+model SkillPack {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?
+  isOfficial  Boolean  @default(false) @map("is_official")
+  visibility  String   @default("public") // 'public' | 'private'
+  creatorId   String?  @map("creator_id") @db.Uuid
+  version     String   @default("1.0.0")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  creator     User?           @relation(fields: [creatorId], references: [id])
+  items       SkillPackItem[]
+  deployments Deployment[]
+
+  @@map("skill_packs")
+}
+
+model SkillPackItem {
+  id             String @id @default(uuid()) @db.Uuid
+  packId         String @map("pack_id") @db.Uuid
+  skillId        String @map("skill_id") @db.Uuid
+  configOverride Json   @default("{}") @map("config_override")
+  sortOrder      Int    @default(0) @map("sort_order")
+
+  pack  SkillPack @relation(fields: [packId], references: [id], onDelete: Cascade)
+  skill Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([packId, skillId])
+  @@map("skill_pack_items")
+}
+
+// ─── Deployment System ──────────────────────────────────
+
+model Device {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  name          String
+  hostname      String?
+  ip            String?
+  deployMethod  String    @map("deploy_method") // 'ssh' | 'docker' | 'agent'
+  agentToken    String?   @unique @map("agent_token")
+  status        String    @default("offline") // 'online' | 'offline' | 'deploying'
+  osInfo        Json      @default("{}") @map("os_info")
+  claudeVersion String?   @map("claude_version")
+  lastHeartbeat DateTime? @map("last_heartbeat")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deployments Deployment[]
+
+  @@index([userId])
+  @@map("devices")
+}
+
+model Deployment {
+  id           String    @id @default(uuid()) @db.Uuid
+  deviceId     String    @map("device_id") @db.Uuid
+  packId       String?   @map("pack_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  deployMethod String    @map("deploy_method")
+  status       String    @default("pending") // 'pending' | 'running' | 'success' | 'failed'
+  config       Json      @default("{}")
+  logsUrl      String?   @map("logs_url")
+  errorMessage String?   @map("error_message")
+  startedAt    DateTime? @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  device Device     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  pack   SkillPack? @relation(fields: [packId], references: [id])
+  user   User       @relation(fields: [userId], references: [id])
+
+  @@index([deviceId])
+  @@index([userId])
+  @@map("deployments")
+}
+
+// ─── Billing ────────────────────────────────────────────
+
+model Subscription {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @unique @map("user_id") @db.Uuid
+  stripeId         String?   @unique @map("stripe_id")
+  plan             String
+  status           String
+  currentPeriodEnd DateTime? @map("current_period_end")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}

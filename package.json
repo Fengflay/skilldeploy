@@ -1,0 +1,22 @@
+{
+  "name": "skilldeploy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code Skill Marketplace + Deployment Platform",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "db:generate": "turbo db:generate",
+    "db:push": "turbo db:push",
+    "db:migrate": "turbo db:migrate",
+    "clean": "turbo clean"
+  },
+  "devDependencies": {
+    "turbo": "^2"
+  },
+  "packageManager": "pnpm@10.23.0",
+  "engines": {
+    "node": ">=20"
+  }
+}
